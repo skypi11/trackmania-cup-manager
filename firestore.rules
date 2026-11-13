@@ -391,6 +391,29 @@ service cloud.firestore {
       match /comptes_joues/{cle} {
         allow read, write: if false;
       }
+
+      // Envois de la régie d’une finale en LAN (finale Legends, 9/11),
+      // DENY-ALL : identifiants de jeu des joueurs, historique des versions,
+      // refus. Écrits par la route de la régie, lus par le serveur seul
+      // (direct public projeté, console). Déjà refusés par défaut ; écrits ici
+      // pour qu'aucune règle future ne les ouvre en silence.
+      match /regie_rencontres/{doc=**} {
+        allow read, write: if false;
+      }
+      match /regie_classements/{doc=**} {
+        allow read, write: if false;
+      }
+      match /regie_journal/{doc=**} {
+        allow read, write: if false;
+      }
+      match /regie_meta/{doc=**} {
+        allow read, write: if false;
+      }
+    }
+
+    // Empreintes des clés de régie (une par compétition), DENY-ALL.
+    match /competition_regie_cles/{id} {
+      allow read, write: if false;
     }
 
     // Inscriptions — DENY-ALL : le snapshot contient MMR déclarés, âges,
