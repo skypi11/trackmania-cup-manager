@@ -125,6 +125,11 @@ service cloud.firestore {
     match /tm_inscriptions/{id} {
       allow read, write: if false;
     }
+    // La liste d'attente d'une édition (lib/trackmania/places.ts) : écrite et
+    // lue par les routes seules, les noms de la liste ne sont jamais publics.
+    match /tm_attente/{id} {
+      allow read, write: if false;
+    }
     match /tm_matchs/{id} {
       allow read, write: if false;
     }
