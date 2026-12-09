@@ -1,4 +1,8 @@
 {
   "buildCommand": "npm run build",
-  "outputDirectory": "dist"
+  "outputDirectory": "dist",
+  "redirects": [
+    { "source": "/", "destination": "https://aedral.com/ancien-site", "permanent": true },
+    { "source": "/:path*", "destination": "https://aedral.com/ancien-site/:path*", "permanent": true }
+  ]
 }
