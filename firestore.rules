@@ -2,25 +2,12 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Admin du vieux site Springs (TM cup / RL) — collection `admins` partagée
-    // entre les deux repos. Ne gouverne QUE les collections legacy ci-dessous.
-    function isAdmin() {
-      return request.auth != null &&
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
-    }
-
     // Admin Aedral (le Hub) — collection DÉDIÉE `aedral_admins`, distincte de
     // `admins`. Gouverne les collections du Hub. Un admin du vieux site n'est
     // PAS admin Aedral. Voir scripts/migrate-aedral-admins.mjs.
     function isAedralAdmin() {
       return request.auth != null &&
         exists(/databases/$(database)/documents/aedral_admins/$(request.auth.uid));
-    }
-
-    function isTeamManager(teamId) {
-      let team = get(/databases/$(database)/documents/rl_teams/$(teamId)).data;
-      return request.auth.uid == team.managerId ||
-             request.auth.uid == team.founderId;
     }
 
     // NOTE — il n'existe volontairement PAS de fonction isCompetitionAdmin()
@@ -35,14 +22,6 @@ service cloud.firestore {
     // comme une règle active (piège déjà payé avec canDeleteTeam).
     // Le rôle admin de compétition se vérifie côté serveur uniquement
     // (isCompetitionAdmin dans lib/firebase-admin.ts).
-
-    // ── Admins vieux site Springs (TM cup / RL) ──────────────────────────────
-    match /admins/{uid} {
-      // Chaque user peut lire sa propre entrée (pour savoir s'il est admin)
-      allow read: if request.auth != null && request.auth.uid == uid;
-      // Personne côté client ne peut écrire — Admin SDK uniquement
-      allow write: if false;
-    }
 
     // ── Admins Aedral (le Hub) ───────────────────────────────────────────────
     match /aedral_admins/{uid} {
@@ -549,220 +528,14 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // ── TM — Participants ─────────────────────────────────────────────────────
-    match /participants/{docId} {
-      allow read: if true;
-      allow create: if request.auth != null && (
-        request.resource.data.userId == request.auth.uid || isAdmin()
-      );
-      allow update: if request.auth != null && (
-        resource.data.userId == request.auth.uid || isAdmin()
-      );
-      allow delete: if isAdmin();
-    }
-
-    // ── TM — Editions, résultats, config ──────────────────────────────────────
-    match /editions/{id} {
-      allow read: if true;
-      allow write: if isAdmin();
-    }
-    match /results/{id} {
-      allow read: if true;
-      allow create: if isAdmin() ||
-        (request.auth != null &&
-         request.resource.data.phase == 'inscription' &&
-         get(/databases/$(database)/documents/editions/$(request.resource.data.editionId)).data.status == 'inscriptions' &&
-         get(/databases/$(database)/documents/participants/$(request.resource.data.playerId)).data.userId == request.auth.uid);
-      allow update: if isAdmin();
-      allow delete: if isAdmin() ||
-        (request.auth != null &&
-         resource.data.phase == 'inscription' &&
-         get(/databases/$(database)/documents/participants/$(resource.data.playerId)).data.userId == request.auth.uid);
-    }
-    match /predictions/{id} {
-      allow read: if true;
-      allow write: if request.auth != null;
-    }
-    match /siteContent/{id} {
-      allow read: if true;
-      allow write: if isAdmin();
-    }
-    match /cups/{id} {
-      allow read: if true;
-      allow write: if isAdmin();
-    }
-
-    // ── TM — Finale events (timeline round-by-round, auto-saisie ManiaScript) ──
-    // Lecture publique (timeline finale dans le détail édition).
-    // Écriture via Admin SDK uniquement (endpoint /api/cup-event, bypass règles).
-    match /finale_events/{id} {
-      allow read: if true;
-      allow write: if isAdmin();
-    }
-
-    // ── RL — Compétitions ──────────────────────────────────────────────────────
-    match /rl_competitions/{id} {
-      allow read: if request.auth != null;
-      allow write: if isAdmin();
-    }
-
-    // ── RL — Demandes de modification d'équipe ─────────────────────────────────
-    match /rl_team_edit_requests/{id} {
-      allow read: if isAdmin();
-      allow create: if request.auth != null;
-      allow update: if isAdmin();
-      allow delete: if isAdmin();
-    }
-
-    // ── RL — Équipes ───────────────────────────────────────────────────────────
-    match /rl_teams/{id} {
-      allow read: if true;
-      allow create: if request.auth != null;
-      allow update: if request.auth != null && (
-        isAdmin() ||
-        request.auth.uid == resource.data.founderId ||
-        request.auth.uid == resource.data.managerId
-      );
-      allow delete: if isAdmin();
-    }
-
-    // ── RL — Joueurs ───────────────────────────────────────────────────────────
-    match /rl_players/{id} {
-      allow read: if true;
-      allow create: if isAdmin();
-      allow update: if isAdmin() || (
-        request.auth != null &&
-        request.auth.token.discordId != null &&
-        request.resource.data.discordId == request.auth.token.discordId &&
-        request.resource.data.userId == request.auth.uid
-      );
-      allow delete: if isAdmin();
-    }
-
-    // ── RL — Prédicteurs ───────────────────────────────────────────────────────
-    match /rl_predictors/{uid} {
-      allow read: if request.auth != null;
-      allow write: if (request.auth != null && request.auth.uid == uid) || isAdmin();
-    }
-
-    // ── RL — Données prédictions par saison ────────────────────────────────────
-    match /rl_pred_season/{uid} {
-      allow read: if request.auth != null;
-      allow write: if (request.auth != null && request.auth.uid == uid) || isAdmin();
-    }
-
-    // ── RL — Roster ────────────────────────────────────────────────────────────
-    // Lecture publique : la page LAN publique (lan.html) affiche la composition
-    // des équipes qualifiées (section "Merci aux équipes"). Aucune donnée
-    // sensible : pseudo joueur + rôle in-game uniquement.
-    match /rl_roster/{id} {
-      allow read: if true;
-      allow create: if request.auth != null && (
-        isAdmin() || isTeamManager(request.resource.data.teamId)
-      );
-      allow update: if request.auth != null && (
-        isAdmin() || isTeamManager(resource.data.teamId)
-      );
-      allow delete: if request.auth != null && (
-        isAdmin() || isTeamManager(resource.data.teamId)
-      );
-    }
-
-    // ── RL — Candidatures équipe ───────────────────────────────────────────────
-    match /rl_applications/{id} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null;
-      allow update: if request.auth != null && (
-        isAdmin() || isTeamManager(resource.data.teamId)
-      );
-      allow delete: if isAdmin();
-    }
-
-    // ── RL — Transferts ────────────────────────────────────────────────────────
-    match /rl_transfers/{id} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null && (
-        isAdmin() ||
-        isTeamManager(request.resource.data.fromTeamId) ||
-        isTeamManager(request.resource.data.toTeamId)
-      );
-      allow update: if isAdmin();
-      allow delete: if isAdmin();
-    }
-
-    // ── RL — Inscriptions aux compétitions ─────────────────────────────────────
-    match /rl_registrations/{id} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null && (
-        isAdmin() || isTeamManager(request.resource.data.teamId)
-      );
-      allow update: if isAdmin();
-      allow delete: if isAdmin();
-    }
-
-    // ── RL — Matchs ────────────────────────────────────────────────────────────
-    match /rl_matches/{id} {
-      allow read: if true;
-      allow create: if isAdmin();
-      allow update: if request.auth != null && (
-        isAdmin() ||
-        isTeamManager(resource.data.homeTeamId) ||
-        isTeamManager(resource.data.awayTeamId)
-      );
-      allow delete: if isAdmin();
-    }
-
-    // ── RL — Stats de match ────────────────────────────────────────────────────
-    match /rl_match_stats/{id} {
-      allow read: if true;
-      allow write: if isAdmin();
-    }
-
-    // ── RL — Disponibilités ────────────────────────────────────────────────────
-    match /rl_availability/{id} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null && (
-        isAdmin() || isTeamManager(request.resource.data.teamId)
-      );
-      allow update: if request.auth != null && (
-        isAdmin() || isTeamManager(resource.data.teamId)
-      );
-      allow delete: if request.auth != null && (
-        isAdmin() || isTeamManager(resource.data.teamId)
-      );
-    }
-
-    // ── RL — Stats ─────────────────────────────────────────────────────────────
-    match /rl_stats/{id} {
-      allow read: if request.auth != null;
-      allow write: if isAdmin();
-    }
-
-    // ── RL — LAN (config, qualifs, bracket) ────────────────────────────────────
-    // Lecture publique : badges qualifiés / page LAN visibles par tous (site
-    // cup monthly affiche le séparateur "TOP N — QUALIFIÉS LAN" sans auth).
-    match /rl_lan/{id} {
-      allow read: if true;
-      allow write: if isAdmin();
-    }
-
-    // ── RL — LAN matchs (Suisse + Bracket) ─────────────────────────────────────
-    // Lecture publique : page LAN, écrans géants, prédictions.
-    // Saisie scores et génération des rounds : admin uniquement.
-    match /rl_lan_matches/{id} {
-      allow read: if true;
-      allow write: if isAdmin();
-    }
-
-    // ── RL — LAN pronostics (1 doc par utilisateur Discord) ────────────────────
-    // Lecture publique : leaderboard public sur la page lan-predictions.html.
-    // Écriture : utilisateur connecté Discord, sur SON propre doc uniquement.
-    // Admin peut tout écrire (recalcul des scores, résolution des paris).
-    match /rl_lan_predictions/{uid} {
-      allow read: if true;
-      allow create, update: if isAdmin() || (request.auth != null && request.auth.uid == uid);
-      allow delete: if isAdmin();
-    }
+    // ── Ancien site Springs (springs-esport.vercel.app), fermé en décembre 2026 ─────
+    // Ses collections n'ont plus AUCUNE règle (la liste exacte : lib/ancien-site-regles.test.ts,
+    // qui le garde) : participants, editions, results, finale_events, predictions,
+    // siteContent, cups, admins, admin_logs et les rl_* de la Springs League Series
+    // (rl_teams, rl_players, rl_matches, rl_lan…). Les rl_* d'Aedral (rl_link_change_requests,
+    // rl_identity_history, rl_rank_history) gardent leurs règles plus haut. Le
+    // refus par défaut les ferme au navigateur. Elles restent en base, lues par
+    // l'Admin SDK seul (scripts de reprise). Ne jamais leur rendre une règle.
 
     // ── Springs Hub — Journal d'audit des actions structure ────────────────────
     // Écriture : API serveur uniquement (Admin SDK) — voir lib/audit-log.ts.
@@ -771,14 +544,6 @@ service cloud.firestore {
     match /structure_audit_logs/{id} {
       allow read: if isAedralAdmin();
       allow write: if false;
-    }
-
-    // ── Journal des actions admin ───────────────────────────────────────────────
-    match /admin_logs/{id} {
-      allow read: if isAedralAdmin();
-      allow create: if isAedralAdmin();
-      allow update: if false;
-      allow delete: if false;
     }
 
     // ── Springs Hub — Journal d'audit des actions admin (structures + users) ──
